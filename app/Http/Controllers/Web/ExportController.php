@@ -11,12 +11,16 @@ use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Budgets\Models\Budget;
 use App\Modules\Categories\Models\TransactionCategory;
 use App\Modules\Counterparties\Models\Counterparty;
+use App\Modules\Interpretation\Enums\TransactionIntent;
 use App\Modules\Shared\Domain\Money;
 use App\Modules\Telegram\Models\TelegramLink;
 use App\Modules\Transactions\Models\Transaction;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -36,16 +40,24 @@ final class ExportController extends Controller
         $data = $request->validate([
             'from' => ['required', 'date_format:Y-m-d'],
             'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'intent' => ['nullable', Rule::enum(TransactionIntent::class)],
+            'counterparty_id' => ['nullable', 'string', 'ulid'],
+            'category_id' => ['nullable', 'string', 'ulid'],
         ]);
+        $filters = array_filter(Arr::only($data, ['intent', 'counterparty_id', 'category_id']));
 
         /** @var User $user */
         $user = $request->user();
-        $audit->record('export.transactions_csv', $user, null, ['from' => $data['from'], 'to' => $data['to']]);
+        $audit->record('export.transactions_csv', $user, null, ['from' => $data['from'], 'to' => $data['to'], ...$filters]);
 
         $query = Transaction::query()
             ->with(['sourceAccount', 'destinationAccount', 'category', 'counterparty', 'merchant'])
             ->where('user_id', $user->id)
             ->whereBetween('transaction_date', [$data['from'], $data['to']])
+            // Filters only narrow the user's own rows: an id from another tenant simply matches nothing.
+            ->when($filters['intent'] ?? null, static fn (Builder $q, string $i) => $q->where('intent', $i))
+            ->when($filters['counterparty_id'] ?? null, static fn (Builder $q, string $c) => $q->where('counterparty_id', $c))
+            ->when($filters['category_id'] ?? null, static fn (Builder $q, string $c) => $q->where('category_id', $c))
             ->orderBy('transaction_date')
             ->orderBy('id');
 
