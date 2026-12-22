@@ -178,6 +178,30 @@ final class WebDashboardTest extends TestCase
         $this->assertLedgerIntact($user);
     }
 
+    public function test_quick_entry_transfer_from_credit_card_is_a_cash_advance_not_income(): void
+    {
+        $user = $this->provisionedUser();
+        $bca = $this->openAccount($user, 'BCA', 'BANK', 'BCA', 1_000_000);
+        $card = $this->openAccount($user, 'Kartu Kredit BCA', 'CREDIT_CARD');
+        $this->actingAs($user);
+
+        Livewire::test(QuickEntry::class)
+            ->set('intent', 'INTERNAL_TRANSFER')
+            ->assertSeeHtml('<option value="'.$card->id.'">Kartu Kredit BCA (kartu kredit)</option>')
+            ->set('amount', '500000')
+            ->set('sourceAccountId', $card->id)
+            ->set('destinationAccountId', $bca->id)
+            ->call('save')->assertHasNoErrors();
+
+        $t = Transaction::query()->where('user_id', $user->id)->where('channel', 'WEB')->sole();
+        $this->assertSame(TransactionType::LIABILITY_DRAWDOWN, $t->type);
+        $this->assertSame('LOAN_RECEIVED', $t->intent->value);
+        $this->assertSame('1500000.00', $this->balanceOf($bca));
+        $this->assertSame('500000.00', $this->balanceOf($card));
+        $this->assertSame('0.00', $this->summary($user)->totalIncome->amount, 'Cash advance is not income.');
+        $this->assertLedgerIntact($user);
+    }
+
     public function test_quick_entry_cannot_use_another_users_account(): void
     {
         $victim = $this->provisionedUser();

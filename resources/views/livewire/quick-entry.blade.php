@@ -72,12 +72,15 @@
                             @foreach ($this->assetAccounts as $account)
                                 <option value="{{ $account->id }}">{{ $account->name }} ({{ $account->balance()->format() }})</option>
                             @endforeach
-                            @if ($intent === 'EXPENSE')
+                            @if (in_array($intent, ['EXPENSE', 'INTERNAL_TRANSFER'], true))
                                 @foreach ($this->debtAccounts->where('account_type_code', 'CREDIT_CARD') as $card)
                                     <option value="{{ $card->id }}">{{ $card->name }} (kartu kredit)</option>
                                 @endforeach
                             @endif
                         </select>
+                        @if ($intent === 'INTERNAL_TRANSFER')
+                            <span class="mt-1 block text-xs text-slate-500">Tarik tunai dari kartu kredit menambah hutang kartu itu, bukan pemasukan.</span>
+                        @endif
                         @error('sourceAccountId') <span class="mt-1 block text-red-600">{{ $message }}</span> @enderror
                     </label>
                 @endif
